@@ -35,11 +35,8 @@ jobs:
           printf "%s\n" "$OCI_KEY_CONTENT" | tr -d '\r' > ~/.oci/oci_api_key.pem
           chmod 600 ~/.oci/oci_api_key.pem
 
-          echo "User prefix: ${USER_CLEAN:0:14} (len=${#USER_CLEAN})"
-          echo "Tenancy prefix: ${TENANCY_CLEAN:0:17} (len=${#TENANCY_CLEAN})"
-          echo "Fingerprint len: ${#FP_CLEAN}"
-          echo "Key start: $(head -n 1 ~/.oci/oci_api_key.pem)"
-          echo "Key end: $(tail -n 1 ~/.oci/oci_api_key.pem)"
+          echo "Key lines: $(wc -l < ~/.oci/oci_api_key.pem)"
+          echo "Key matches FP: $(openssl pkey -in ~/.oci/oci_api_key.pem -pubout -outform DER | openssl md5 -c || echo 'BAD_KEY')"
 
           cat <<EOF > ~/.oci/config
           [DEFAULT]
