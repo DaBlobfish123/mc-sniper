@@ -1,0 +1,80 @@
+name: Oracle Sniper
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: oracle-sniper
+  cancel-in-progress: false
+
+jobs:
+  snipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install OCI CLI
+        run: |
+          python3 -m venv $HOME/oci-venv
+          $HOME/oci-venv/bin/pip install --quiet oci-cli
+          echo "$HOME/oci-venv/bin" >> $GITHUB_PATH
+
+      - name: Configure OCI
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_KEY_CONTENT: ${{ secrets.OCI_KEY_CONTENT }}
+        run: |
+          mkdir -p ~/.oci
+          printf "%s\n" "$OCI_KEY_CONTENT" > ~/.oci/oci_api_key.pem
+          chmod 600 ~/.oci/oci_api_key.pem
+          cat <<EOF > ~/.oci/config
+          [DEFAULT]
+          user=$OCI_USER_OCID
+          fingerprint=$OCI_FINGERPRINT
+          tenancy=$OCI_TENANCY_OCID
+          region=af-casablanca-1
+          key_file=$HOME/.oci/oci_api_key.pem
+          EOF
+          chmod 600 ~/.oci/config
+
+      - name: Check and Try Creating Server
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_STACK_OCID: ${{ secrets.OCI_STACK_OCID }}
+        run: |
+          existing=$(oci compute instance list \
+            --compartment-id "$OCI_TENANCY_OCID" \
+            --display-name "minecraft-server" \
+            --query 'data[?"lifecycle-state"!=`TERMINATED`].id | [0]' \
+            --raw-output)
+
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            echo "SUCCESS: minecraft-server already exists ($existing)!"
+            exit 0
+          fi
+
+          job_id=$(oci resource-manager job create-apply-job \
+            --stack-id "$OCI_STACK_OCID" \
+            --execution-plan-strategy AUTO_APPROVED \
+            --wait-for-state SUCCEEDED \
+            --wait-for-state FAILED \
+            --query data.id \
+            --raw-output || true)
+
+          if [ -z "$job_id" ]; then
+            echo "Rate limited or temporary API pause. Will try next cycle."
+            exit 0
+          fi
+
+          state=$(oci resource-manager job get \
+            --job-id "$job_id" \
+            --query 'data."lifecycle-state"' \
+            --raw-output)
+
+          echo "Job $job_id finished with state: $state"
+          if [ "$state" = "SUCCEEDED" ]; then
+            echo "SERVER CREATED! Check your Oracle Compute -> Instances page!"
+          fi
