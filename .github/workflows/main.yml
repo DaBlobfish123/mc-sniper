@@ -56,7 +56,7 @@ jobs:
           TENANCY_CLEAN=$(printf "%s" "$OCI_TENANCY_OCID" | tr -d ' \t\r\n' | sed 's/^tenancy=//')
           STACK_CLEAN=$(printf "%s" "$OCI_STACK_OCID" | tr -d ' \t\r\n')
 
-          existing=$(oci compute instance list \
+          existing=$(oci compute instance list --debug \
             --compartment-id "$TENANCY_CLEAN" \
             --display-name "minecraft-server" \
             --query 'data[?"lifecycle-state"!=`TERMINATED`].id | [0]' \
